@@ -4,11 +4,13 @@ import (
 	"bufio"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/textproto"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -67,7 +69,23 @@ func handleConnection(conn net.Conn, directory string) {
 				response = []byte(plainTextResponse(body))
 			case strings.HasPrefix(requestURI.Path, "/files/"):
 				filename := strings.TrimPrefix(requestURI.Path, "/files/")
-				response = fileResponse(directory, filename)
+				if requestParts[0] == "POST" {
+					contentLength, err := strconv.Atoi(requestHeaders.Get("Content-Length"))
+					if err != nil || contentLength < 0 || !filepath.IsLocal(filename) {
+						response = []byte("HTTP/1.1 400 Bad Request\r\n\r\n")
+					} else {
+						body := make([]byte, contentLength)
+						if _, err := io.ReadFull(reader, body); err != nil {
+							response = []byte("HTTP/1.1 400 Bad Request\r\n\r\n")
+						} else if err := os.WriteFile(filepath.Join(directory, filename), body, 0644); err != nil {
+							response = []byte("HTTP/1.1 500 Internal Server Error\r\n\r\n")
+						} else {
+							response = []byte("HTTP/1.1 201 Created\r\n\r\n")
+						}
+					}
+				} else {
+					response = fileResponse(directory, filename)
+				}
 			}
 		}
 	}
