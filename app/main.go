@@ -67,8 +67,11 @@ func handleConnection(conn net.Conn, directory string) {
 			case strings.HasPrefix(requestURI.Path, "/echo/"):
 				body := strings.TrimPrefix(requestURI.Path, "/echo/")
 				contentEncoding := ""
-				if strings.EqualFold(strings.TrimSpace(requestHeaders.Get("Accept-Encoding")), "gzip") {
-					contentEncoding = "gzip"
+				for _, encoding := range strings.Split(requestHeaders.Get("Accept-Encoding"), ",") {
+					if strings.EqualFold(strings.TrimSpace(encoding), "gzip") {
+						contentEncoding = "gzip"
+						break
+					}
 				}
 				response = []byte(plainTextResponseWithEncoding(body, contentEncoding))
 			case strings.HasPrefix(requestURI.Path, "/files/"):
