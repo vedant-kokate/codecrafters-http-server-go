@@ -47,15 +47,31 @@ func handleConnection(conn net.Conn, directory string) {
 	defer conn.Close()
 
 	reader := bufio.NewReader(conn)
-	requestLine, err := reader.ReadString('\n')
-	if err != nil {
-		return
-	}
-	requestHeaders, err := textproto.NewReader(reader).ReadMIMEHeader()
-	if err != nil {
-		return
-	}
+	for {
+		requestLine, err := reader.ReadString('\n')
+		if err != nil {
+			return
+		}
+		requestHeaders, err := textproto.NewReader(reader).ReadMIMEHeader()
+		if err != nil {
+			return
+		}
 
+		response := responseForRequest(reader, directory, requestLine, requestHeaders)
+		if _, err := conn.Write(response); err != nil {
+			fmt.Println("Error writing response: ", err.Error())
+			return
+		}
+
+		for _, token := range strings.Split(requestHeaders.Get("Connection"), ",") {
+			if strings.EqualFold(strings.TrimSpace(token), "close") {
+				return
+			}
+		}
+	}
+}
+
+func responseForRequest(reader *bufio.Reader, directory, requestLine string, requestHeaders textproto.MIMEHeader) []byte {
 	response := []byte("HTTP/1.1 404 Not Found\r\n\r\n")
 	requestParts := strings.Fields(requestLine)
 	if len(requestParts) == 3 {
@@ -102,10 +118,7 @@ func handleConnection(conn net.Conn, directory string) {
 			}
 		}
 	}
-
-	if _, err := conn.Write(response); err != nil {
-		fmt.Println("Error writing response: ", err.Error())
-	}
+	return response
 }
 
 func plainTextResponse(body string) string {
