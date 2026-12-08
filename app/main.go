@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"net"
+	"net/textproto"
 	"net/url"
 	"os"
 	"strings"
@@ -36,7 +37,12 @@ func main() {
 func handleConnection(conn net.Conn) {
 	defer conn.Close()
 
-	requestLine, err := bufio.NewReader(conn).ReadString('\n')
+	reader := bufio.NewReader(conn)
+	requestLine, err := reader.ReadString('\n')
+	if err != nil {
+		return
+	}
+	requestHeaders, err := textproto.NewReader(reader).ReadMIMEHeader()
 	if err != nil {
 		return
 	}
@@ -49,9 +55,11 @@ func handleConnection(conn net.Conn) {
 			switch {
 			case requestURI.Path == "/":
 				response = "HTTP/1.1 200 OK\r\n\r\n"
+			case requestURI.Path == "/user-agent":
+				response = plainTextResponse(requestHeaders.Get("User-Agent"))
 			case strings.HasPrefix(requestURI.Path, "/echo/"):
 				body := strings.TrimPrefix(requestURI.Path, "/echo/")
-				response = fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n%s", len(body), body)
+				response = plainTextResponse(body)
 			}
 		}
 	}
@@ -59,4 +67,8 @@ func handleConnection(conn net.Conn) {
 	if _, err := conn.Write([]byte(response)); err != nil {
 		fmt.Println("Error writing response: ", err.Error())
 	}
+}
+
+func plainTextResponse(body string) string {
+	return fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n%s", len(body), body)
 }
