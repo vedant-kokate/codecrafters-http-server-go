@@ -66,7 +66,11 @@ func handleConnection(conn net.Conn, directory string) {
 				response = []byte(plainTextResponse(requestHeaders.Get("User-Agent")))
 			case strings.HasPrefix(requestURI.Path, "/echo/"):
 				body := strings.TrimPrefix(requestURI.Path, "/echo/")
-				response = []byte(plainTextResponse(body))
+				contentEncoding := ""
+				if strings.EqualFold(strings.TrimSpace(requestHeaders.Get("Accept-Encoding")), "gzip") {
+					contentEncoding = "gzip"
+				}
+				response = []byte(plainTextResponseWithEncoding(body, contentEncoding))
 			case strings.HasPrefix(requestURI.Path, "/files/"):
 				filename := strings.TrimPrefix(requestURI.Path, "/files/")
 				if requestParts[0] == "POST" {
@@ -96,7 +100,15 @@ func handleConnection(conn net.Conn, directory string) {
 }
 
 func plainTextResponse(body string) string {
-	return fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n%s", len(body), body)
+	return plainTextResponseWithEncoding(body, "")
+}
+
+func plainTextResponseWithEncoding(body, contentEncoding string) string {
+	encodingHeader := ""
+	if contentEncoding != "" {
+		encodingHeader = fmt.Sprintf("Content-Encoding: %s\r\n", contentEncoding)
+	}
+	return fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n%sContent-Length: %d\r\n\r\n%s", encodingHeader, len(body), body)
 }
 
 func fileResponse(directory, filename string) []byte {
