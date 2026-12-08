@@ -58,17 +58,39 @@ func handleConnection(conn net.Conn, directory string) {
 		}
 
 		response := responseForRequest(reader, directory, requestLine, requestHeaders)
+		closeConnection := false
+		for _, token := range strings.Split(requestHeaders.Get("Connection"), ",") {
+			if strings.EqualFold(strings.TrimSpace(token), "close") {
+				closeConnection = true
+				break
+			}
+		}
+		if closeConnection {
+			response = addConnectionCloseHeader(response)
+		}
+
 		if _, err := conn.Write(response); err != nil {
 			fmt.Println("Error writing response: ", err.Error())
 			return
 		}
-
-		for _, token := range strings.Split(requestHeaders.Get("Connection"), ",") {
-			if strings.EqualFold(strings.TrimSpace(token), "close") {
-				return
-			}
+		if closeConnection {
+			return
 		}
 	}
+}
+
+func addConnectionCloseHeader(response []byte) []byte {
+	separator := []byte("\r\n\r\n")
+	headerEnd := bytes.Index(response, separator)
+	if headerEnd < 0 {
+		return response
+	}
+
+	updated := make([]byte, 0, len(response)+32)
+	updated = append(updated, response[:headerEnd]...)
+	updated = append(updated, []byte("\r\nConnection: close\r\n\r\n")...)
+	updated = append(updated, response[headerEnd+len(separator):]...)
+	return updated
 }
 
 func responseForRequest(reader *bufio.Reader, directory, requestLine string, requestHeaders textproto.MIMEHeader) []byte {
