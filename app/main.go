@@ -41,16 +41,22 @@ func handleConnection(conn net.Conn) {
 		return
 	}
 
-	status := "HTTP/1.1 404 Not Found\r\n\r\n"
+	response := "HTTP/1.1 404 Not Found\r\n\r\n"
 	requestParts := strings.Fields(requestLine)
 	if len(requestParts) == 3 {
 		requestURI, err := url.ParseRequestURI(requestParts[1])
-		if err == nil && requestURI.Path == "/" {
-			status = "HTTP/1.1 200 OK\r\n\r\n"
+		if err == nil {
+			switch {
+			case requestURI.Path == "/":
+				response = "HTTP/1.1 200 OK\r\n\r\n"
+			case strings.HasPrefix(requestURI.Path, "/echo/"):
+				body := strings.TrimPrefix(requestURI.Path, "/echo/")
+				response = fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n%s", len(body), body)
+			}
 		}
 	}
 
-	if _, err := conn.Write([]byte(status)); err != nil {
+	if _, err := conn.Write([]byte(response)); err != nil {
 		fmt.Println("Error writing response: ", err.Error())
 	}
 }
