@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
+	"strings"
 )
 
 // Ensures gofmt doesn't remove the "net" and "os" imports above (feel free to remove this!)
@@ -14,24 +17,40 @@ func main() {
 	// You can use print statements as follows for debugging, they'll be visible when running tests.
 	fmt.Println("Logs from your program will appear here!")
 
-	// TODO: Uncomment the code below to pass the first stage
-	//
 	l, err := net.Listen("tcp", "0.0.0.0:4221")
 	if err != nil {
 		fmt.Println("Failed to bind to port 4221")
 		os.Exit(1)
 	}
-	
-	conn, err := l.Accept()
-	if err != nil {
-		fmt.Println("Error accepting connection: ", err.Error())
-		os.Exit(1)
+
+	for {
+		conn, err := l.Accept()
+		if err != nil {
+			fmt.Println("Error accepting connection: ", err.Error())
+			continue
+		}
+		handleConnection(conn)
 	}
+}
+
+func handleConnection(conn net.Conn) {
 	defer conn.Close()
 
-	_, err = conn.Write([]byte("HTTP/1.1 200 OK\r\n\r\n"))
+	requestLine, err := bufio.NewReader(conn).ReadString('\n')
 	if err != nil {
+		return
+	}
+
+	status := "HTTP/1.1 404 Not Found\r\n\r\n"
+	requestParts := strings.Fields(requestLine)
+	if len(requestParts) == 3 {
+		requestURI, err := url.ParseRequestURI(requestParts[1])
+		if err == nil && requestURI.Path == "/" {
+			status = "HTTP/1.1 200 OK\r\n\r\n"
+		}
+	}
+
+	if _, err := conn.Write([]byte(status)); err != nil {
 		fmt.Println("Error writing response: ", err.Error())
-		os.Exit(1)
 	}
 }
