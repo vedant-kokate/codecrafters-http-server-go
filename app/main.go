@@ -2,11 +2,13 @@ package main
 
 import (
 	"bufio"
+	"flag"
 	"fmt"
 	"net"
 	"net/textproto"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -15,6 +17,9 @@ var _ = net.Listen
 var _ = os.Exit
 
 func main() {
+	directory := flag.String("directory", ".", "directory to serve files from")
+	flag.Parse()
+
 	// You can use print statements as follows for debugging, they'll be visible when running tests.
 	fmt.Println("Logs from your program will appear here!")
 
@@ -30,11 +35,11 @@ func main() {
 			fmt.Println("Error accepting connection: ", err.Error())
 			continue
 		}
-		go handleConnection(conn)
+		go handleConnection(conn, *directory)
 	}
 }
 
-func handleConnection(conn net.Conn) {
+func handleConnection(conn net.Conn, directory string) {
 	defer conn.Close()
 
 	reader := bufio.NewReader(conn)
@@ -47,28 +52,45 @@ func handleConnection(conn net.Conn) {
 		return
 	}
 
-	response := "HTTP/1.1 404 Not Found\r\n\r\n"
+	response := []byte("HTTP/1.1 404 Not Found\r\n\r\n")
 	requestParts := strings.Fields(requestLine)
 	if len(requestParts) == 3 {
 		requestURI, err := url.ParseRequestURI(requestParts[1])
 		if err == nil {
 			switch {
 			case requestURI.Path == "/":
-				response = "HTTP/1.1 200 OK\r\n\r\n"
+				response = []byte("HTTP/1.1 200 OK\r\n\r\n")
 			case requestURI.Path == "/user-agent":
-				response = plainTextResponse(requestHeaders.Get("User-Agent"))
+				response = []byte(plainTextResponse(requestHeaders.Get("User-Agent")))
 			case strings.HasPrefix(requestURI.Path, "/echo/"):
 				body := strings.TrimPrefix(requestURI.Path, "/echo/")
-				response = plainTextResponse(body)
+				response = []byte(plainTextResponse(body))
+			case strings.HasPrefix(requestURI.Path, "/files/"):
+				filename := strings.TrimPrefix(requestURI.Path, "/files/")
+				response = fileResponse(directory, filename)
 			}
 		}
 	}
 
-	if _, err := conn.Write([]byte(response)); err != nil {
+	if _, err := conn.Write(response); err != nil {
 		fmt.Println("Error writing response: ", err.Error())
 	}
 }
 
 func plainTextResponse(body string) string {
 	return fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n%s", len(body), body)
+}
+
+func fileResponse(directory, filename string) []byte {
+	if !filepath.IsLocal(filename) {
+		return []byte("HTTP/1.1 404 Not Found\r\n\r\n")
+	}
+
+	contents, err := os.ReadFile(filepath.Join(directory, filename))
+	if err != nil {
+		return []byte("HTTP/1.1 404 Not Found\r\n\r\n")
+	}
+
+	header := fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %d\r\n\r\n", len(contents))
+	return append([]byte(header), contents...)
 }
