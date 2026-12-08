@@ -2,6 +2,8 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"compress/gzip"
 	"flag"
 	"fmt"
 	"io"
@@ -66,14 +68,18 @@ func handleConnection(conn net.Conn, directory string) {
 				response = []byte(plainTextResponse(requestHeaders.Get("User-Agent")))
 			case strings.HasPrefix(requestURI.Path, "/echo/"):
 				body := strings.TrimPrefix(requestURI.Path, "/echo/")
-				contentEncoding := ""
+				acceptsGzip := false
 				for _, encoding := range strings.Split(requestHeaders.Get("Accept-Encoding"), ",") {
 					if strings.EqualFold(strings.TrimSpace(encoding), "gzip") {
-						contentEncoding = "gzip"
+						acceptsGzip = true
 						break
 					}
 				}
-				response = []byte(plainTextResponseWithEncoding(body, contentEncoding))
+				if acceptsGzip {
+					response = gzipResponse(body)
+				} else {
+					response = []byte(plainTextResponse(body))
+				}
 			case strings.HasPrefix(requestURI.Path, "/files/"):
 				filename := strings.TrimPrefix(requestURI.Path, "/files/")
 				if requestParts[0] == "POST" {
@@ -103,15 +109,22 @@ func handleConnection(conn net.Conn, directory string) {
 }
 
 func plainTextResponse(body string) string {
-	return plainTextResponseWithEncoding(body, "")
+	return fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n%s", len(body), body)
 }
 
-func plainTextResponseWithEncoding(body, contentEncoding string) string {
-	encodingHeader := ""
-	if contentEncoding != "" {
-		encodingHeader = fmt.Sprintf("Content-Encoding: %s\r\n", contentEncoding)
+func gzipResponse(body string) []byte {
+	var compressed bytes.Buffer
+	writer := gzip.NewWriter(&compressed)
+	writer.Header.OS = 3
+	if _, err := writer.Write([]byte(body)); err != nil {
+		return []byte("HTTP/1.1 500 Internal Server Error\r\n\r\n")
 	}
-	return fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n%sContent-Length: %d\r\n\r\n%s", encodingHeader, len(body), body)
+	if err := writer.Close(); err != nil {
+		return []byte("HTTP/1.1 500 Internal Server Error\r\n\r\n")
+	}
+
+	header := fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Encoding: gzip\r\nContent-Length: %d\r\n\r\n", compressed.Len())
+	return append([]byte(header), compressed.Bytes()...)
 }
 
 func fileResponse(directory, filename string) []byte {
